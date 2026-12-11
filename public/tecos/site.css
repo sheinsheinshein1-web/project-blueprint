@@ -250,13 +250,14 @@ summary{list-style:none}summary::-webkit-details-marker{display:none}
   overflow: hidden;
 }
 
-.contract-story { position: relative; background: var(--brand-blue); }
+.contract-story { position: relative; isolation: isolate; overflow: clip; background: var(--brand-blue); }
 .contract-story.scroll-scenes .commission { position: sticky; top: 0; min-height: 100dvh; }
 .scroll-scenes::after{content:"";display:block;height:63.7svh}
 .story-gallery,.story-veil,.chapter-frame,.chapter-frame img{position:absolute;inset:0;width:100%;height:100%}
 .story-gallery{overflow:hidden;isolation:isolate}
-.story-veil{z-index:1;visibility:hidden;pointer-events:none}
+.story-veil{top:-50%;height:200%;z-index:1;visibility:hidden;pointer-events:none;transform-origin:center}
 .scroll-scenes:not([data-reveal-complete]) .story-veil{visibility:visible}
+.scroll-scenes[data-revealing] .story-veil { will-change: transform, opacity; }
 .scroll-scenes:not([data-content-visible]) :is(.commission-intro, .commission-benefits) { visibility: hidden; }
 .commission-intro, .commission-benefits { opacity: var(--reveal-content-opacity, 1); }
 .story-title {
@@ -300,10 +301,17 @@ summary{list-style:none}summary::-webkit-details-marker{display:none}
   row-gap: clamp(42px, 12svh, 150px);
   padding: clamp(116px, 18svh, 200px) var(--edge) max(6.5svh, env(safe-area-inset-bottom));
   color: #f8f4ea;
+  background: transparent;
 }
-.commission .film-image picture { display: block; width: 100%; height: 100%; }
-.commission .film-image img { object-position: 54% 46%; }
-.commission .film-image::after {
+.contract-backdrop { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.contract-photo { position: relative; height: 100%; overflow: hidden; }
+/* Start pinning the photo while the preceding section still covers it. */
+.scroll-scenes .contract-backdrop { top: -100lvh; }
+.scroll-scenes .contract-photo { position: sticky; top: 0; height: var(--panel-height, 100dvh); }
+.contract-photo picture, .contract-photo::after { position: absolute; inset: -9% 0; }
+.contract-photo img { height: 100%; object-fit: cover; object-position: 54% 46%; }
+.contract-photo::after {
+  content: "";
   background: radial-gradient(ellipse at 50% 43%, rgb(12 18 18 / 45%), transparent 48%),
     linear-gradient(180deg, rgb(19 26 25 / 61%), rgb(19 26 25 / 48%) 36%, rgb(19 26 25 / 14%) 55%, rgb(16 24 24 / 72%) 81%, rgb(16 24 24 / 86%));
 }
@@ -386,7 +394,7 @@ summary{list-style:none}summary::-webkit-details-marker{display:none}
 }
 @media (max-width: 767px) and (orientation: portrait) {
   .commission { padding-top: max(calc(var(--head) + 44px), 14.5svh); padding-bottom: max(36px, env(safe-area-inset-bottom)); }
-  .commission .film-image img { object-position: 84% 50%; }
+  .contract-photo img { object-position: 84% 50%; }
 }
 @media (max-height: 550px) and (orientation: landscape) {
   .commission { padding-block: calc(var(--head) + 19px) max(20px, env(safe-area-inset-bottom)); row-gap: 10px; }
@@ -1737,6 +1745,7 @@ footer a:focus-visible { outline-color: currentColor; }
   padding: calc(var(--head) + clamp(32px, 5svh, 80px)) var(--edge) var(--statement-bottom-padding);
   color: #fff;
   background: var(--brand-blue);
+  box-shadow: 0 2px var(--brand-blue);
 }
 .section-curve {
   position: absolute;
@@ -1813,6 +1822,49 @@ footer a:focus-visible { outline-color: currentColor; }
   -webkit-mask: url('/tecos/assets/plant-treeline.svg') center / 100% 100% no-repeat;
   mask: url('/tecos/assets/plant-treeline.svg') center / 100% 100% no-repeat;
 }
+@keyframes mobile-cover-lift {
+  from { translate: 0 0; }
+  to { translate: 0 -52px; }
+}
+@keyframes mobile-statement-curve {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(var(--curve-peak, 1)); }
+}
+@media (max-width: 639px), (pointer: coarse) and (max-height: 550px) {
+  .company-statement { --curve-peak: .34; }
+}
+@media (max-width: 767px), (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* A changing browser toolbar must not resize either pinned photograph. */
+    .contract-story.scroll-scenes .commission {
+      min-height: 100lvh;
+      padding-bottom: max(36px, calc(100lvh - 100svh + 18px), env(safe-area-inset-bottom));
+    }
+    .overlap-sequence > .production-gallery {
+      height: 100lvh;
+      --gallery-bottom: max(calc(3.7svh + 14px), calc(100lvh - 100svh + 14px));
+    }
+    @supports not ((view-timeline-name: --cover) and (animation-range: contain 0px contain 100svh)) {
+      .panorama-sky, .panorama-land { translate: none; }
+      .panorama-word { translate: 0 var(--cover-lift, 0px); will-change: translate; }
+    }
+    @supports (view-timeline-name: --cover) and (animation-range: contain 0px contain 100svh) {
+      .opening-sequence { view-timeline: --cover block; view-timeline-inset: 0; }
+      .panorama-sky, .panorama-land {
+        will-change: translate;
+        animation: mobile-cover-lift 1s linear both;
+        animation-timeline: --cover;
+        animation-range: contain 0px contain 100svh;
+      }
+      .company-statement { view-timeline: --statement block; view-timeline-inset: 0; }
+      .company-statement > .section-curve {
+        animation: mobile-statement-curve 1s cubic-bezier(.333,0,.667,1) both;
+        animation-timeline: --statement;
+        animation-range: entry 0% entry 120svh;
+      }
+    }
+  }
+}
 .opening-pin::after {
   content: "";
   position: absolute;
@@ -1838,9 +1890,6 @@ footer a:focus-visible { outline-color: currentColor; }
 }
 .opening-contacts {
   grid-area: contacts;
-  display: grid;
-  justify-items: start;
-  gap: 10px;
   font-size: .875rem;
   line-height: 1.4;
 }
@@ -1851,11 +1900,6 @@ footer a:focus-visible { outline-color: currentColor; }
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
 }
-.opening-contacts .opening-link {
-  opacity: .7;
-  transition: opacity .15s ease, color .24s ease-out, text-decoration-color .24s ease-out;
-}
-.opening-contacts .opening-link:is(:hover, :active, :focus-visible) { opacity: 1; }
 .opening-info a:focus-visible { outline-color: #fff; }
 .opening-price { grid-area: price; justify-self: end; white-space: nowrap; }
 @media (min-width: 768px) and (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
@@ -1880,7 +1924,6 @@ footer a:focus-visible { outline-color: currentColor; }
 }
 @media (max-width: 767px) and (max-height: 550px) {
   .opening-info { row-gap: 12px; --info-bottom: 14px; }
-  .opening-contacts { gap: 5px; }
 }
 @media (max-width: 685px) {
   .opening-pin { min-height: max(510px, 100svh); }

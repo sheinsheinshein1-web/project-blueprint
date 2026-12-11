@@ -261,19 +261,20 @@ const compactCurve = matchMedia('(max-width: 639px), (pointer: coarse) and (max-
 const mobileStory = matchMedia('(max-width: 767px), (pointer: coarse) and (orientation: landscape) and (max-height: 550px)');
 const contractStory = document.querySelector('.contract-story');
 const contractPanel = contractStory?.querySelector('.commission');
-const contractPhoto = contractPanel?.querySelector('.film-image');
 const chapterFrames = [...document.querySelectorAll('.chapter-frame')];
 const gallery = document.querySelector('.story-gallery');
 const storyControls = document.querySelector('.story-controls');
 if (storyControls) storyControls.hidden = false;
 const frameNumber = storyControls?.querySelector('[data-frame-number]');
-const storyBlue = contractStory?.querySelector('.story-blue');
+const storyVeil = contractStory?.querySelector('.story-veil');
 const storySymbol = contractStory?.querySelector('#reveal-symbol');
 const symbolBounds = storySymbol?.firstElementChild.getBBox();
 const panorama = opening?.querySelector('.panorama');
 const finePointer = matchMedia('(any-hover: hover) and (any-pointer: fine)');
+const nativeCoverScroll = CSS.supports('view-timeline-name: --cover') &&
+  CSS.supports('animation-range: contain 0px contain 100svh');
 const pointer = {x: 0, y: 0, targetX: 0, targetY: 0};
-const photographicScenes = [...document.querySelectorAll('.film-image:not(.commission > .film-image), .inside-art')].map(image => ({image, bounds:null}));
+const photographicScenes = [...document.querySelectorAll('.film-image, .inside-art')].map(image => ({image, bounds:null}));
 const clamp = (value, min=0, max=1) => Math.min(max,Math.max(min,value));
 let currentChapter = 0;
 let frameRequest = 0;
@@ -324,13 +325,16 @@ function readBounds(section) {
 function measureLayout() {
   const reduced = reducedMotion.matches;
   contractStory?.classList.toggle('scroll-scenes', !reduced);
+  const viewport = contractPanel && mobileStory.matches && !reduced
+    ? parseFloat(getComputedStyle(contractPanel).minHeight)
+    : window.innerHeight;
   for (const pair of overlapSequences) {
     // Let a tall form scroll to its last field before the next section covers it.
-    const top = Math.min(0, window.innerHeight - pair.firstElementChild.offsetHeight);
+    const top = Math.min(0, viewport - pair.firstElementChild.getBoundingClientRect().height);
     pair.style.setProperty('--overlap-top', top + 'px');
   }
   layout = {
-    reduced, viewport:window.innerHeight,
+    reduced, viewport, width:document.documentElement.clientWidth,
     curveScale: compactCurve.matches ? .34 : 1,
     hero:opening && {top: readBounds(opening.parentElement).top, height: opening.offsetHeight},
     story:contractStory && {top:readBounds(contractStory.parentElement).top, height:contractStory.offsetHeight},
@@ -340,6 +344,7 @@ function measureLayout() {
   if (contractStory) {
     const width = contractPanel.clientWidth;
     const height = layout.pinHeight;
+    contractStory.style.setProperty('--panel-height', height + 'px');
     const startScale = Math.min(width * .56, height * .36) / symbolBounds.width;
     let centerY = height * .34;
     if (mobileStory.matches && !reduced) {
@@ -356,6 +361,10 @@ function measureLayout() {
     const zoomStart = layout.story.top + centerY - layout.viewport / 2;
     const zoomEnd = layout.story.top + layout.story.height - height;
     layout.symbol = {width, height, startScale, endScale, zoomStart, zoomEnd};
+    // Rasterize the cut-out at its initial size. Only its outer layer moves on scroll.
+    const centerX = symbolBounds.x + symbolBounds.width / 2;
+    const centerOfMarkY = symbolBounds.y + symbolBounds.height / 2;
+    storySymbol.setAttribute('transform', `matrix(${startScale} 0 0 ${startScale} ${width / 2 - centerX * startScale} ${height - centerOfMarkY * startScale})`);
     updateStoryWindow(scrollY);
   }
   for (const scene of photographicScenes) scene.bounds=readBounds(scene.image.parentElement);
@@ -367,30 +376,27 @@ function updateStoryWindow(scrollPosition) {
   const {width, height, startScale, endScale, zoomStart, zoomEnd} = layout.symbol;
   const fraction = layout.reduced ? 1 : clamp((scrollPosition - zoomStart) / Math.max(1, zoomEnd - zoomStart));
   const pinTop = Math.max(0, layout.story.top - scrollPosition);
-  // Anchor the photo to the viewport even before the sticky panel reaches its top edge.
-  contractPhoto.style.transform = !layout.reduced && pinTop > 0 ? `translateY(${-pinTop}px)` : '';
   const complete = fraction >= 1;
   const fadeIn = clamp((fraction - .78) / (.90 - .78));
   const contentOpacity = fadeIn * fadeIn * (3 - 2 * fadeIn);
   contractStory.style.setProperty('--reveal-content-opacity', String(contentOpacity));
   contractStory.toggleAttribute('data-reveal-complete', complete);
+  contractStory.toggleAttribute('data-revealing', !complete && pinTop < layout.viewport);
   contractStory.toggleAttribute('data-content-visible', fadeIn > 0);
   if (complete) return;
   const fadeStart = .41;
   const fade = clamp((fraction - fadeStart) / (1 - fadeStart));
-  storyBlue.style.opacity = String(1 - Math.sin(fade * Math.PI / 2));
+  storyVeil.style.opacity = String(1 - Math.sin(fade * Math.PI / 2));
   // The camera stays centred while the photograph first appears around the sign.
   const ease = fraction * (.15 + .85 * fraction);
   const scale = startScale * (endScale / startScale) ** ease;
   const pan = clamp((fraction - .55) / .45);
   const focus = pan * pan * (3 - 2 * pan);
-  const focusX = symbolBounds.x + symbolBounds.width * (.5 + .16 * focus);
-  const focusY = symbolBounds.y + symbolBounds.height * (.5 - .28 * focus);
   const screenY = layout.viewport / 2 + Math.max(0, zoomStart - scrollPosition);
   const anchorY = screenY - pinTop;
-  const x = width / 2 - focusX * scale;
-  const y = anchorY + (height / 2 - anchorY) * focus - focusY * scale;
-  storySymbol.setAttribute('transform', `matrix(${scale} 0 0 ${scale} ${x} ${y})`);
+  const x = -symbolBounds.width * .16 * focus * scale;
+  const y = (anchorY - height / 2) * (1 - focus) + symbolBounds.height * .28 * focus * scale;
+  storyVeil.style.transform = `translate3d(${x}px,${y}px,0) scale(${scale / startScale})`;
 }
 
 function updatePanoramaPointer(visible) {
@@ -420,12 +426,13 @@ function paintScrollScenes() {
   previousY=y;
   const curveTravel = viewport * (compactCurve.matches ? 1.2 : 1);
   for (const {curve, top} of layout.curves) {
+    if (curve === statementCurve && mobileStory.matches && nativeCoverScroll && !reduced) continue;
     const progress = reduced ? 1 : clamp((y + viewport - top) / curveTravel);
     const bend = progress * progress * (3 - 2 * progress) * layout.curveScale;
     const scale = bend.toFixed(4);
     if (curve.style.getPropertyValue('--bend') !== scale) curve.style.setProperty('--bend', scale);
   }
-  if (heroVisible) {
+  if (heroVisible && !(mobileStory.matches && nativeCoverScroll)) {
     const displacement=reduced ? 0 : clamp(y-hero.top,0,hero.height);
     panorama.style.setProperty('--cover-lift', (52 * displacement / hero.height).toFixed(2) + 'px');
   }
@@ -433,7 +440,7 @@ function paintScrollScenes() {
     if (y + viewport <= bounds.top || y >= bounds.top + bounds.height) continue;
     const distance = y + viewport/2 - bounds.top - bounds.height/2;
     const offset=reduced ? 0 : clamp(distance*.14,-bounds.height*.08,bounds.height*.08);
-    image.style.transform='translate3d(0,'+Math.round(offset)+'px,0)';
+    image.style.transform='translate3d(0,'+offset.toFixed(2)+'px,0)';
   }
   if (story && y + viewport > story.top &&
       (y < story.top + story.height || !contractStory.hasAttribute('data-reveal-complete'))) updateStoryWindow(y);
@@ -486,7 +493,12 @@ if (opening || photographicScenes.length || sectionCurves.length) {
   window.addEventListener('scroll', () => {
     if (wheelScroll?.isScrolling !== 'smooth') queuePaint();
   }, {passive:true});
-  window.addEventListener('resize',measureLayout,{passive:true});
+  window.addEventListener('resize', () => {
+    if (contractPanel && mobileStory.matches && !layout.reduced &&
+        layout.width === document.documentElement.clientWidth &&
+        layout.viewport === parseFloat(getComputedStyle(contractPanel).minHeight)) return;
+    measureLayout();
+  }, {passive:true});
   window.addEventListener('pageshow',measureLayout);
   reducedMotion.addEventListener('change',measureLayout);
   new ResizeObserver(measureLayout).observe(document.body);
