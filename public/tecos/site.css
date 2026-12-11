@@ -250,16 +250,74 @@ summary{list-style:none}summary::-webkit-details-marker{display:none}
   overflow: hidden;
 }
 
-.contract-story { position: relative; isolation: isolate; overflow: clip; background: var(--brand-blue); }
-.contract-story.scroll-scenes .commission { min-height: 100dvh; }
-.scroll-scenes + .contract-runway { height: 63.7svh; pointer-events: none; }
-.story-gallery,.story-veil,.chapter-frame,.chapter-frame img{position:absolute;inset:0;width:100%;height:100%}
-.story-gallery{overflow:hidden;isolation:isolate}
-.story-veil{top:-50%;height:200%;z-index:1;visibility:hidden;pointer-events:none;transform-origin:center}
-.symbol-template { position: absolute; pointer-events: none; }
-.scroll-scenes:not([data-reveal-complete]) .story-veil{visibility:visible}
-.scroll-scenes[data-revealing] .story-veil { will-change: transform, opacity; }
-.scroll-scenes:not([data-content-visible]) :is(.commission-intro, .commission-benefits) { visibility: hidden; }
+.company-sequence, .contract-track { background-color: var(--brand-blue); }
+#private-label { --cover-distance: 100svh; --reveal-distance: 80svh; }
+.contract-track { position: relative; }
+.contract-story { position: relative; isolation: isolate; overflow: hidden; }
+.story-gallery, .chapter-frame, .chapter-frame img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.story-gallery { overflow: hidden; isolation: isolate; }
+.story-veil { display: none; }
+@keyframes contract-zoom {
+  from { transform: scale(1); opacity: 1; animation-timing-function: ease-in-out; }
+  37% { opacity: 1; animation-timing-function: ease-in-out; }
+  80% { opacity: 0; }
+  to { transform: scale(4.6); opacity: 0; }
+}
+@keyframes contract-copy {
+  from, 72% { opacity: 0; visibility: hidden; }
+  73% { opacity: 0; visibility: visible; animation-timing-function: ease-out; }
+  90%, to { opacity: 1; visibility: visible; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #private-label { margin-top: calc(0px - var(--story-lead, 0px)); }
+  .contract-track.scroll-scenes::before {
+    content: "";
+    position: absolute;
+    inset: -2px 0 auto;
+    height: 5px;
+    z-index: 1;
+    background: var(--brand-blue);
+    pointer-events: none;
+  }
+  .contract-track.scroll-scenes::after {
+    content: "";
+    display: block;
+    box-sizing: content-box;
+    height: var(--reveal-distance);
+    padding-bottom: calc(60svh + var(--cover-distance));
+  }
+  .contract-track.scroll-scenes + .overlap-front { margin-top: calc(0px - var(--cover-distance)); }
+  .scroll-scenes > .contract-story { position: sticky; top: var(--stage-top, 0px); }
+  .scroll-scenes .commission { min-height: 100svh; }
+  .scroll-scenes .story-veil {
+    display: block;
+    position: absolute;
+    inset: -3px;
+    z-index: 1;
+    pointer-events: none;
+    background: var(--brand-blue);
+    -webkit-mask-image: linear-gradient(#000, #000), url('/tecos/assets/favicon.svg');
+    mask-image: linear-gradient(#000, #000), url('/tecos/assets/favicon.svg');
+    -webkit-mask-size: 100% 100%, min(56vw, 36svh) auto;
+    mask-size: 100% 100%, min(56vw, 36svh) auto;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    animation: contract-zoom 1s linear both paused;
+  }
+  .scroll-scenes :is(.commission-intro, .commission-benefits) { animation: contract-copy 1s linear both paused; }
+  @supports (view-timeline-name: --contract) and (animation-range: contain 0px contain 90svh) {
+    .contract-track.native-reveal { view-timeline: --contract block; view-timeline-inset: 0; }
+    .native-reveal :is(.story-veil, .commission-intro, .commission-benefits) {
+      animation-play-state: running;
+      animation-timeline: --contract;
+      animation-range: contain var(--pin-delay, 0px) contain calc(var(--pin-delay, 0px) + var(--reveal-distance));
+    }
+  }
+}
 .story-title {
   position: absolute;
   top: calc(var(--head) + clamp(16px, 3svh, 36px));
@@ -1722,9 +1780,7 @@ footer a:focus-visible { outline-color: currentColor; }
 }
 .overlap-front:has(> .brand-gallery, > .request-section) { --curve-color: #fff; }
 @media (prefers-reduced-motion: no-preference) {
-  .overlap-sequence > :first-child { position: sticky; top: var(--overlap-top, auto); }
-  /* Hold the fully revealed contract panel before the brands curve enters. */
-  .scroll-scenes + .contract-runway + .overlap-front { margin-block-start: 60svh; }
+  .overlap-sequence > :first-child:not(.contract-track) { position: sticky; top: var(--overlap-top, auto); }
   .overlap-sequence > .production-gallery {
     height: 100dvh;
     top: var(--overlap-top, 0px);
@@ -1743,7 +1799,6 @@ footer a:focus-visible { outline-color: currentColor; }
   padding: calc(var(--head) + clamp(32px, 5svh, 80px)) var(--edge) var(--statement-bottom-padding);
   color: #fff;
   background: var(--brand-blue);
-  box-shadow: 0 2px var(--brand-blue);
 }
 .section-curve {
   position: absolute;
@@ -1820,9 +1875,9 @@ footer a:focus-visible { outline-color: currentColor; }
   -webkit-mask: url('/tecos/assets/plant-treeline.svg') center / 100% 100% no-repeat;
   mask: url('/tecos/assets/plant-treeline.svg') center / 100% 100% no-repeat;
 }
-@keyframes mobile-cover-lift {
+@keyframes cover-word-behind-forest {
   from { translate: 0 0; }
-  to { translate: 0 var(--touch-lift, -1.7svh); }
+  to { translate: 0 clamp(80px, 18svh, 165px); }
 }
 @keyframes section-bend {
   from { transform: scaleY(0); }
@@ -1853,12 +1908,15 @@ footer a:focus-visible { outline-color: currentColor; }
 }
 @media (pointer: coarse) {
   @media (prefers-reduced-motion: no-preference) {
-    .opening { position: relative; }
-    .panorama-sky { --touch-lift: -.5svh; }
-    .panorama-land { --touch-lift: -1.7svh; }
+    .opening { position: sticky; top: var(--cover-top, 0px); }
+    .panorama-sky, .panorama-land { translate: none; }
+    .opening-sequence .panorama-word {
+      animation: cover-word-behind-forest 1s linear both paused;
+    }
     .footer-landscape { min-height: 100lvh; }
     /* A changing browser toolbar must not resize either pinned photograph. */
-    .contract-story.scroll-scenes .commission {
+    #private-label { --cover-distance: 100lvh; --reveal-distance: 90svh; }
+    .contract-track.scroll-scenes .commission {
       min-height: 100lvh;
       padding-bottom: max(36px, calc(100lvh - 100svh + 18px), env(safe-area-inset-bottom));
     }
@@ -1866,16 +1924,12 @@ footer a:focus-visible { outline-color: currentColor; }
       height: 100lvh;
       --gallery-bottom: max(calc(3.7svh + 14px), calc(100lvh - 100svh + 14px));
     }
-    @supports not ((view-timeline-name: --cover) and (animation-range: contain 0px contain 100svh)) {
-      .panorama-sky, .panorama-land { translate: none; }
-    }
     @supports (view-timeline-name: --cover) and (animation-range: contain 0px contain 100svh) {
-      .opening { view-timeline: --cover block; view-timeline-inset: 0; }
-      .panorama-sky, .panorama-land {
-        will-change: translate;
-        animation: mobile-cover-lift 1s linear both;
+      .opening-sequence.native-cover { view-timeline: --cover block; view-timeline-inset: 0; }
+      .native-cover .panorama-word {
+        animation-play-state: running;
         animation-timeline: --cover;
-        animation-range: exit 0% exit 100%;
+        animation-range: contain 0px contain 60svh;
       }
     }
   }
@@ -1949,7 +2003,6 @@ footer a:focus-visible { outline-color: currentColor; }
   .panorama-word { width: min(68cqw, 99cqh); }
 }
 @media (max-width: 767px), (pointer: coarse) and (orientation: landscape) and (max-height: 550px) {
-  .overlap-sequence:has(> .contract-story.scroll-scenes) { margin-block-start: calc(0px - var(--statement-bottom-padding)); }
   .opening-pin { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
   .opening-info {
     position: relative;

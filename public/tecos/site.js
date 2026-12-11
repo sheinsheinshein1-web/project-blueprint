@@ -267,11 +267,7 @@ const storyControls = document.querySelector('.story-controls');
 if (storyControls) storyControls.hidden = false;
 const frameNumber = storyControls?.querySelector('[data-frame-number]');
 const storyVeil = contractStory?.querySelector('.story-veil');
-const storySymbol = contractStory?.querySelector('#reveal-symbol');
-const symbolBounds = storySymbol?.firstElementChild.getBBox();
-const symbolPaths = storySymbol ? [...storySymbol.children].map(path => ({
-  shape:new Path2D(path.getAttribute('d')), rule:path.getAttribute('fill-rule') || 'nonzero'
-})) : [];
+const contractTrack = contractStory?.parentElement;
 const panorama = opening?.querySelector('.panorama');
 const finePointer = matchMedia('(any-hover: hover) and (any-pointer: fine)');
 const touchPointer = matchMedia('(pointer: coarse)');
@@ -285,9 +281,9 @@ let requestedChapter = 0;
 let frameRequest = 0;
 let layout = null;
 let previousY = null;
+let coverAnimation = null;
 let storyAnimations = [];
-let storyTimeline = null;
-let lastStoryGeometry = '';
+let lastRevealProgress = null;
 let wheelScroll = null;
 
 function readyPhoto(image) {
@@ -367,136 +363,64 @@ function readBounds(section) {
 
 function measureLayout() {
   const reduced = reducedMotion.matches;
-  contractStory?.classList.toggle('scroll-scenes', !reduced);
+  opening?.parentElement.classList.toggle('native-cover', !reduced && nativeScrollEffects);
+  contractTrack?.classList.toggle('scroll-scenes', !reduced);
+  contractTrack?.classList.toggle('native-reveal', !reduced && nativeScrollEffects);
   const viewport = contractPanel && touchPointer.matches && !reduced
     ? (parseFloat(getComputedStyle(contractPanel).minHeight) || window.innerHeight)
     : window.innerHeight;
   for (const pair of overlapSequences) {
-    // Let a tall form scroll to its last field before the next section covers it.
-    const top = Math.min(0, viewport - pair.firstElementChild.getBoundingClientRect().height);
-    pair.style.setProperty('--overlap-top', top + 'px');
+    const outgoing = pair.firstElementChild;
+    if (outgoing === contractTrack) continue;
+    // Keep the bottom of a tall panel accessible before the following section covers it.
+    pair.style.setProperty('--overlap-top', Math.min(0, viewport - outgoing.offsetHeight) + 'px');
+  }
+  let coverTravel = 0;
+  if (opening && touchPointer.matches) {
+    // The small viewport stays constant while Safari retracts its toolbar.
+    const smallViewport = parseFloat(getComputedStyle(statementText.parentElement).minHeight);
+    opening.style.setProperty('--cover-top', Math.min(0, smallViewport - opening.offsetHeight) + 'px');
+    coverTravel = smallViewport * .6;
+    coverAnimation = !reduced && !nativeScrollEffects
+      ? opening.querySelector('.panorama-word').getAnimations()[0] : null;
+  }
+  let reveal = null;
+  if (contractTrack && !reduced) {
+    const height = contractPanel.offsetHeight;
+    const spaceBelow = statementText.parentElement.offsetHeight - statementText.offsetTop - statementText.offsetHeight;
+    const spaceAbove = statementText.offsetTop + statementCurve.clientHeight * (compactCurve.matches ? .34 : 1);
+    const markHeight = Math.min(contractPanel.clientWidth * .56, viewport * .36) * 106 / 107;
+    const lead = mobileStory.matches ? spaceBelow + (height - markHeight) / 2 - spaceAbove : height * .16;
+    contractTrack.parentElement.style.setProperty('--story-lead', Math.round(clamp(lead, 0, Math.max(0, spaceBelow - 12))) + 'px');
+    const pinDelay = Math.max(0, height - viewport);
+    contractTrack.style.setProperty('--stage-top', -pinDelay + 'px');
+    contractTrack.style.setProperty('--pin-delay', pinDelay + 'px');
+    const start = readBounds(contractTrack).top + pinDelay;
+    reveal = {start, distance:parseFloat(getComputedStyle(contractTrack, '::after').height)};
   }
   layout = {
-    reduced, viewport, width:document.documentElement.clientWidth,
+    reduced, viewport, width:document.documentElement.clientWidth, reveal,
     curveScale: compactCurve.matches ? .34 : 1,
-    hero:opening && {top: readBounds(opening.parentElement).top, height: opening.offsetHeight},
-    story:contractStory && {top:readBounds(contractStory.parentElement).top, height:contractStory.offsetHeight + contractStory.nextElementSibling.offsetHeight},
-    pinHeight:contractPanel?.offsetHeight,
+    hero:opening && {top:readBounds(opening.parentElement).top, height:opening.offsetHeight, coverTravel},
     curves:sectionCurves.map(curve => ({curve, top:readBounds(curve.parentElement).top})),
   };
-  if (contractStory) {
-    const width = contractPanel.clientWidth;
-    const height = layout.pinHeight;
-    const startScale = Math.min(width * .56, height * .36) / symbolBounds.width;
-    let centerY = height * .34;
-    if (mobileStory.matches && !reduced) {
-      // Measure from the fully raised arc, independently of the current scroll position.
-      const curveTop = statementCurve.getBoundingClientRect().bottom - statementCurve.clientHeight * layout.curveScale;
-      const text = statementText.getBoundingClientRect();
-      const gap = text.top - curveTop;
-      centerY = text.bottom + scrollY + gap - layout.story.top + symbolBounds.height * startScale / 2;
-    }
-    // Keep the zoom bounded once the blue layer has faded.
-    const innerRadius = symbolBounds.width * .08;
-    const endScale = Math.min(startScale * 7, Math.hypot(width, height) / (2 * innerRadius));
-    // The approaching sign reaches the screen centre before the photo panel becomes sticky.
-    const zoomStart = layout.story.top + centerY - layout.viewport / 2;
-    const zoomEnd = layout.story.top + layout.story.height - height;
-    layout.symbol = {width, height, startScale, endScale, zoomStart, zoomEnd};
-    configureStoryMotion();
-    updateStoryWindow(scrollY);
+  if (reveal && !nativeScrollEffects) {
+    storyAnimations = [storyVeil, ...contractPanel.querySelectorAll('.commission-intro,.commission-benefits')]
+      .flatMap(element => element.getAnimations());
+    lastRevealProgress = null;
+    updateReveal(scrollY);
   }
   for (const scene of photographicScenes) scene.bounds=readBounds(scene.image.parentElement);
   previousY=null;
   queuePaint();
 }
 
-function veilFrame(scrollPosition) {
-  const {height, startScale, endScale, zoomStart, zoomEnd} = layout.symbol;
-  const fraction = clamp((scrollPosition - zoomStart) / Math.max(1, zoomEnd - zoomStart));
-  const pinTop = Math.max(0, layout.story.top - scrollPosition);
-  const fade = clamp((fraction - .41) / .43);
-  const ease = fraction * (.15 + .85 * fraction);
-  const scale = startScale * (endScale / startScale) ** ease;
-  const pan = clamp((fraction - .55) / .45);
-  const focus = pan * pan * (3 - 2 * pan);
-  const screenY = layout.viewport / 2 + Math.max(0, zoomStart - scrollPosition);
-  const anchorY = screenY - pinTop;
-  const x = -symbolBounds.width * .16 * focus * scale;
-  const y = (anchorY - height / 2) * (1 - focus) + symbolBounds.height * .28 * focus * scale;
-  return {transform: `translate3d(${x}px,${y}px,0) scale(${scale / startScale})`,
-          opacity: 1 - Math.sin(fade * Math.PI / 2)};
-}
-
-function drawStoryVeil(width, height, startScale) {
-  // Keep the vector edges at the initial display resolution and bound the texture on Retina screens.
-  const plateHeight = height * 2;
-  const density = Math.min(devicePixelRatio, 2, Math.sqrt(4000000 / (width * plateHeight)));
-  storyVeil.width = Math.ceil(width * density);
-  storyVeil.height = Math.ceil(plateHeight * density);
-  const ctx = storyVeil.getContext('2d');
-  ctx.scale(storyVeil.width / width, storyVeil.height / plateHeight);
-  ctx.save();
-  ctx.translate(width * .72, plateHeight * .96);
-  ctx.scale(width * .743, plateHeight * .41);
-  const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-  const colors = getComputedStyle(contractStory);
-  gradient.addColorStop(0, colors.getPropertyValue('--brand-light').trim() || '#0078a7');
-  gradient.addColorStop(1, colors.getPropertyValue('--brand-blue').trim() || '#004e96');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(-2, -3, 4, 4);
-  ctx.restore();
-  ctx.translate(width / 2, height);
-  ctx.scale(startScale, startScale);
-  ctx.translate(-symbolBounds.x - symbolBounds.width / 2, -symbolBounds.y - symbolBounds.height / 2);
-  ctx.globalCompositeOperation = 'destination-out';
-  for (const {shape, rule} of symbolPaths) ctx.fill(shape, rule);
-}
-
-function configureStoryMotion() {
-  const {zoomStart, zoomEnd, height, width} = layout.symbol;
-  const top = layout.story.top;
-  const geometry = [width, height, devicePixelRatio, layout.viewport, (zoomStart - top).toFixed(2), (zoomEnd - top).toFixed(2), layout.reduced].join('/');
-  if (geometry === lastStoryGeometry) return;
-  lastStoryGeometry = geometry;
-  for (const animation of storyAnimations) animation.cancel();
-  storyAnimations = [];
-  storyTimeline = null;
-  if (layout.reduced) return;
-  drawStoryVeil(width, height, layout.symbol.startScale);
-  // All tracks share the unpinned outer section as their scroll reference.
-  if (typeof ViewTimeline === 'function' && CSS.supports('animation-range: contain -10px contain 20px')) {
-    storyTimeline = new ViewTimeline({subject:contractStory.parentElement, axis:'block', inset:'0px'});
-  }
-  const motion = (element, frames, start, end) => {
-    const options = storyTimeline
-      ? {timeline:storyTimeline, rangeStart:`contain ${start}px`, rangeEnd:`contain ${end}px`, fill:'both'}
-      : {duration:1000, fill:'both'};
-    const animation = element.animate(frames, options);
-    if (!storyTimeline) animation.pause();
-    storyAnimations.push(animation);
-  };
-  const frames = Array.from({length:41}, (_, i) => veilFrame(zoomStart + (zoomEnd - zoomStart) * i / 40));
-  motion(storyVeil, frames, zoomStart - top, zoomEnd - top);
-  const content = [{opacity:0}, {offset:.78, opacity:0, easing:'ease-in-out'}, {offset:.90, opacity:1}, {opacity:1}];
-  for (const element of contractPanel.querySelectorAll('.commission-intro,.commission-benefits')) {
-    motion(element, content, zoomStart - top, zoomEnd - top);
-  }
-  // Its own range ends exactly when the stage reaches the top of the viewport.
-  motion(contractStory.querySelector('.contract-photo'),
-    [{transform:`translateY(${-height}px)`},{transform:'translateY(0px)'}], -height, 0);
-}
-
-function updateStoryWindow(scrollPosition) {
-  const {height, zoomStart, zoomEnd} = layout.symbol;
-  const fraction = layout.reduced ? 1 : clamp((scrollPosition - zoomStart) / Math.max(1, zoomEnd - zoomStart));
-  contractStory.toggleAttribute('data-reveal-complete', fraction >= 1);
-  contractStory.toggleAttribute('data-revealing', fraction < 1 && scrollPosition + layout.viewport > layout.story.top);
-  contractStory.toggleAttribute('data-content-visible', fraction > .78);
-  if (!storyTimeline && storyAnimations.length) {
-    for (const animation of storyAnimations.slice(0, -1)) animation.currentTime = fraction * 1000;
-    storyAnimations.at(-1).currentTime = clamp(1 + (scrollPosition - layout.story.top) / height) * 1000;
-  }
+function updateReveal(y) {
+  const {start, distance} = layout.reveal;
+  const progress = clamp((y - start) / Math.max(distance, 1));
+  if (progress === lastRevealProgress) return;
+  for (const animation of storyAnimations) animation.currentTime = progress * 1000;
+  lastRevealProgress = progress;
 }
 
 function updatePanoramaPointer(visible) {
@@ -519,7 +443,7 @@ function paintScrollScenes() {
   frameRequest=0;
   if (!layout || document.hidden) return;
   const y=window.scrollY;
-  const {viewport,hero,story,reduced}=layout;
+  const {viewport,hero,reduced}=layout;
   const heroVisible = hero && y < hero.top + hero.height && y + viewport > hero.top;
   if (panorama) updatePanoramaPointer(heroVisible);
   if (y===previousY) return;
@@ -533,6 +457,10 @@ function paintScrollScenes() {
       if (curve.style.getPropertyValue('--bend') !== scale) curve.style.setProperty('--bend', scale);
     }
   }
+  if (coverAnimation) {
+    const time = clamp((y - hero.top) / hero.coverTravel) * 1000;
+    if (coverAnimation.currentTime !== time) coverAnimation.currentTime = time;
+  }
   if (heroVisible && !touchPointer.matches) {
     const displacement=reduced ? 0 : clamp(y-hero.top,0,hero.height);
     panorama.style.setProperty('--cover-lift', (52 * displacement / hero.height).toFixed(2) + 'px');
@@ -545,8 +473,7 @@ function paintScrollScenes() {
       image.style.transform='translate3d(0,'+offset.toFixed(2)+'px,0)';
     }
   }
-  if (story && y + viewport > story.top &&
-      (y < story.top + story.height || !contractStory.hasAttribute('data-reveal-complete'))) updateStoryWindow(y);
+  if (layout.reveal && !nativeScrollEffects) updateReveal(y);
 }
 
 function queuePaint() {
@@ -595,6 +522,7 @@ if (opening || photographicScenes.length || sectionCurves.length) {
   measureLayout();
   compactCurve.addEventListener('change', measureLayout);
   window.addEventListener('scroll', () => {
+    if (nativeScrollEffects && touchPointer.matches) return;
     if (wheelScroll?.isScrolling !== 'smooth') queuePaint();
   }, {passive:true});
   window.addEventListener('resize', () => {
@@ -605,7 +533,15 @@ if (opening || photographicScenes.length || sectionCurves.length) {
   }, {passive:true});
   window.addEventListener('pageshow',measureLayout);
   reducedMotion.addEventListener('change',measureLayout);
-  new ResizeObserver(measureLayout).observe(document.body);
+  // Measure after resize notifications. A font swap can also change the section overlap.
+  let resizeFrame = 0;
+  new ResizeObserver(() => {
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      measureLayout();
+    });
+  }).observe(document.body);
   document.fonts.ready.then(measureLayout);
 }
 
@@ -643,7 +579,12 @@ function watchHeaderContrast() {
 }
 
 watchHeaderContrast();
-window.addEventListener('resize', watchHeaderContrast);
+// Rebuild the observer once Safari's toolbar settles after a viewport resize.
+let headerResizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(headerResizeTimer);
+  headerResizeTimer = setTimeout(watchHeaderContrast, 120);
+}, {passive:true});
 const navigationGroups = document.querySelectorAll('.site-head .nav-group');
 let hoverTimer;
 let closeHoverTimer;
