@@ -1890,6 +1890,7 @@ footer a:focus-visible { outline-color: currentColor; }
 }
 .opening-contacts {
   grid-area: contacts;
+  opacity: .7;
   font-size: .875rem;
   line-height: 1.4;
 }
