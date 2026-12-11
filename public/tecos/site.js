@@ -273,6 +273,8 @@ const finePointer = matchMedia('(any-hover: hover) and (any-pointer: fine)');
 const touchPointer = matchMedia('(pointer: coarse)');
 const nativeScrollEffects = CSS.supports('view-timeline-name: --cover') &&
   CSS.supports('animation-range: contain 0px contain 100svh');
+const nativeCoverScroll = CSS.supports('animation-timeline: scroll(root block)') &&
+  CSS.supports('animation-range: 0px 60svh');
 const pointer = {x: 0, y: 0, targetX: 0, targetY: 0};
 const photographicScenes = [...document.querySelectorAll('.film-image, .inside-art')].map(image => ({image, bounds:null}));
 const clamp = (value, min=0, max=1) => Math.min(max,Math.max(min,value));
@@ -363,7 +365,7 @@ function readBounds(section) {
 
 function measureLayout() {
   const reduced = reducedMotion.matches;
-  opening?.parentElement.classList.toggle('native-cover', !reduced && nativeScrollEffects);
+  opening?.parentElement.classList.toggle('fallback-cover', !nativeCoverScroll);
   contractTrack?.classList.toggle('scroll-scenes', !reduced);
   contractTrack?.classList.toggle('native-reveal', !reduced && nativeScrollEffects);
   const viewport = contractPanel && touchPointer.matches && !reduced
@@ -379,9 +381,9 @@ function measureLayout() {
   if (opening && touchPointer.matches) {
     // The small viewport stays constant while Safari retracts its toolbar.
     const smallViewport = parseFloat(getComputedStyle(statementText.parentElement).minHeight);
-    opening.style.setProperty('--cover-top', Math.min(0, smallViewport - opening.offsetHeight) + 'px');
+    opening.style.setProperty('--cover-top', Math.min(0, Math.round(smallViewport) - opening.offsetHeight) + 'px');
     coverTravel = smallViewport * .6;
-    coverAnimation = !reduced && !nativeScrollEffects
+    coverAnimation = !reduced && !nativeCoverScroll
       ? opening.querySelector('.panorama-word').getAnimations()[0] : null;
   }
   let reveal = null;
@@ -522,7 +524,7 @@ if (opening || photographicScenes.length || sectionCurves.length) {
   measureLayout();
   compactCurve.addEventListener('change', measureLayout);
   window.addEventListener('scroll', () => {
-    if (nativeScrollEffects && touchPointer.matches) return;
+    if (nativeScrollEffects && touchPointer.matches && !coverAnimation) return;
     if (wheelScroll?.isScrolling !== 'smooth') queuePaint();
   }, {passive:true});
   window.addEventListener('resize', () => {

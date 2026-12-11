@@ -1876,8 +1876,8 @@ footer a:focus-visible { outline-color: currentColor; }
   mask: url('/tecos/assets/plant-treeline.svg') center / 100% 100% no-repeat;
 }
 @keyframes cover-word-behind-forest {
-  from { translate: 0 0; }
-  to { translate: 0 clamp(80px, 18svh, 165px); }
+  from { transform: translate3d(-50%, -100%, 0); }
+  to { transform: translate3d(-50%, calc(-100% + clamp(80px, 18svh, 165px)), 0); }
 }
 @keyframes section-bend {
   from { transform: scaleY(0); }
@@ -1907,10 +1907,12 @@ footer a:focus-visible { outline-color: currentColor; }
   }
 }
 @media (pointer: coarse) {
+  .opening-info > * { font-family: 'Inter Cover', var(--sans); }
   @media (prefers-reduced-motion: no-preference) {
     .opening { position: sticky; top: var(--cover-top, 0px); }
     .panorama-sky, .panorama-land { translate: none; }
     .opening-sequence .panorama-word {
+      will-change: transform;
       animation: cover-word-behind-forest 1s linear both paused;
     }
     .footer-landscape { min-height: 100lvh; }
@@ -1924,12 +1926,11 @@ footer a:focus-visible { outline-color: currentColor; }
       height: 100lvh;
       --gallery-bottom: max(calc(3.7svh + 14px), calc(100lvh - 100svh + 14px));
     }
-    @supports (view-timeline-name: --cover) and (animation-range: contain 0px contain 100svh) {
-      .opening-sequence.native-cover { view-timeline: --cover block; view-timeline-inset: 0; }
-      .native-cover .panorama-word {
+    @supports (animation-timeline: scroll(root block)) and (animation-range: 0px 60svh) {
+      .opening-sequence:not(.fallback-cover) .panorama-word {
         animation-play-state: running;
-        animation-timeline: --cover;
-        animation-range: contain 0px contain 60svh;
+        animation-timeline: scroll(root block);
+        animation-range: 0px 60svh;
       }
     }
   }
@@ -1978,22 +1979,17 @@ footer a:focus-visible { outline-color: currentColor; }
 @media (max-width: 767px) {
   .opening-pin { --opening-shade: linear-gradient(to top, #101b21cb, #101b218d 26%, transparent 44%); }
   .opening-info {
-    --info-bottom: 28px;
+    /* Keep this grid anchored to the small viewport as Safari retracts its controls. */
+    --info-bottom: calc(14px + clamp(0px, 100svh - 550px, 4px) + clamp(0px, 100svh - 700px, 10px));
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "contacts" "caption" "price";
     justify-items: start;
-    row-gap: 32px;
+    row-gap: calc(12px + clamp(0px, 100svh - 550px, 6px) + clamp(0px, 100svh - 700px, 14px));
   }
   .opening-caption { text-align: left; }
   .opening-price { justify-self: start; }
   .opening-info .opening-link { position: relative; }
   .opening-info .opening-link::before { content: ''; position: absolute; inset: -10px -2px; }
-}
-@media (max-width: 767px) and (max-height: 700px) {
-  .opening-info { row-gap: 18px; --info-bottom: 18px; }
-}
-@media (max-width: 767px) and (max-height: 550px) {
-  .opening-info { row-gap: 12px; --info-bottom: 14px; }
 }
 @media (max-width: 685px) {
   .opening-pin { min-height: max(510px, 100svh); }
