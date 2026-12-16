@@ -462,10 +462,11 @@ summary{list-style:none}summary::-webkit-details-marker{display:none}
 .brand-marks {
   color: #60656a;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   align-items: start;
   gap: clamp(6px, 2.6vw, 40px);
-  max-width: 50rem;
+  max-width: 37.5rem;
   margin: clamp(32px, 5svh, 56px) auto 0;
   padding: 0;
   list-style: none;
@@ -581,7 +582,6 @@ details[open]>summary>i{background-size:100% 1px,0 0}
   stroke-opacity: .5;
   fill: none;
 }
-.atlas-routes .planned { stroke-dasharray: 4 5; stroke-opacity: .65; }
 #route-tip {
   fill: none;
   stroke: currentColor;
@@ -604,7 +604,6 @@ details[open]>summary>i{background-size:100% 1px,0 0}
   stroke-linejoin: round;
   paint-order: stroke;
 }
-.route-capital { font-size: .9em; font-weight: 450; fill: #365466; }
 .atlas-legend {
   display: flex;
   flex-wrap: wrap;
@@ -620,7 +619,6 @@ details[open]>summary>i{background-size:100% 1px,0 0}
   width: 2em;
   border-top: 1.5px solid var(--brand-blue);
 }
-.atlas-legend span + span::before { border-top-style: dashed; }
 .place.plant {
   position: absolute;
   z-index: 2;
@@ -671,11 +669,10 @@ details[open]>summary>i{background-size:100% 1px,0 0}
     animation: plant-pulse 5s ease-in-out infinite;
   }
   .atlas-routes.playing > g { transition: opacity .65s, visibility .65s; }
-  .atlas-routes.playing > .current > path:not(.planned) {
+  .atlas-routes.playing > .current > path {
     stroke-dasharray: 1;
     animation: draw-route var(--travel, 1.85s) cubic-bezier(.33,.05,.22,1) both;
   }
-  .atlas-routes.playing > .current > .planned { animation: show-route 1.25s .4s both; }
   .atlas-routes.playing > .current > use { animation: show-route .55s 1.15s both; }
   .atlas-routes.playing > .current .route-dot {
     animation: route-arrival .32s ease-out var(--travel) both;
@@ -712,7 +709,6 @@ details[open]>summary>i{background-size:100% 1px,0 0}
   .place.plant > span::after { left: 1.75em; right: auto; height: calc(var(--leader) - 12px); }
   .place.plant small { font-size: .6875rem; }
   .atlas-routes > g > path { stroke-width: 1.8; }
-  .atlas-routes .planned { stroke-dasharray: 6 7; }
   #route-tip { transform: scale(1.55); }
   .route-stop circle { r: 4.65px; }
   .route-dot { stroke-width: 1.75; }

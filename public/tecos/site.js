@@ -25,10 +25,25 @@ if (form) {
 
   const status = form.querySelector('#request-status');
   const submit = form.querySelector('button[type=submit]');
-  const hasService = document.querySelector('meta[name=tecos-mail-service]');
-  const deliveryReady = hasService ? fetch(form.action + '/mode', {cache: 'no-store'})
-    .then(async reply => reply.ok && (await reply.json()).delivery === 'smtp')
-    .catch(() => false) : Promise.resolve(false);
+  const external = new URL(form.action).origin === 'https://formsubmit.co';
+  function inquiry(fields) {
+    const subject = form.querySelector('input[name=topic]:checked + span').textContent;
+    return {
+      Тема: subject,
+      Имя: fields.name.trim(),
+      Компания: fields.company.trim(),
+      email: fields.email.trim(),
+      Телефон: fields.phone.trim(),
+      Обращение: fields.message.trim(),
+      Страница: location.origin + location.pathname,
+      Согласие: form.querySelector('#permission-text').textContent,
+      'Редакция согласия': fields.consent_version,
+      'Текст согласия': form.querySelector('#permission-text').href,
+      'Время отправки (UTC)': new Date().toISOString(),
+      _subject: 'ТЕКОС · ' + subject,
+      _template: 'table'
+    };
+  }
 
   submit.disabled = false;
   form.addEventListener('input', () => {
@@ -47,31 +62,36 @@ if (form) {
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (submit.disabled || !form.reportValidity()) return;
+    if (submit.disabled || !form.reportValidity() || !form.elements.permission.checked) return;
     submit.disabled = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
     try {
-      if (!await deliveryReady) {
-        status.textContent = 'Отправка заявок пока не подключена.';
-        return;
-      }
-      if (!form.reportValidity()) return;
       const fields = Object.fromEntries(new FormData(form));
       status.textContent = 'Отправляем заявку…';
       const reply = await fetch(form.action, {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(fields)
+        headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+        signal: controller.signal,
+        referrerPolicy: 'strict-origin-when-cross-origin',
+        body: JSON.stringify(external ? inquiry(fields) : fields)
       });
-      if (!reply.ok || !(await reply.json()).ok) throw new Error('delivery');
+      if (!reply.ok) throw new Error('delivery');
+      const result = await reply.json();
+      const accepted = external ? result.success === true || result.success === 'true' : result.ok === true;
+      if (!accepted) throw new Error('delivery');
       if (JSON.stringify(fields) === JSON.stringify(Object.fromEntries(new FormData(form)))) {
         form.reset();
         topic.value = initialTopic;
         message.placeholder = hints[initialTopic];
       }
-      status.textContent = 'Заявка отправлена в отдел продаж ТЕКОС.';
+      status.textContent = 'Спасибо! Заявка принята к отправке.';
     } catch {
-      status.textContent = 'Не удалось отправить заявку. Попробуйте ещё раз.';
+      const email = document.querySelector('.sales-mail').cloneNode(true);
+      email.className = 'section-link';
+      status.replaceChildren('Не удалось подтвердить отправку. Напишите нам на ', email, '.');
     } finally {
+      clearTimeout(timer);
       submit.disabled = false;
     }
   });
@@ -120,21 +140,13 @@ function namedRoutes(svg, batches, update) {
   const frames = batches.map(group => [...group.querySelectorAll('path')].map(path => {
     const marker = path.nextElementSibling;
     const {e: x, f: y} = marker.transform.baseVal.getItem(0).matrix;
-    const {city, country} = path.dataset;
     const caption = element('g');
     caption.classList.add('route-caption');
     const leader = element('line');
     const words = element('g');
     const title = element('text');
-    title.textContent = country || city;
+    title.textContent = path.dataset.city;
     words.append(title);
-    if (country) {
-      const capital = element('text');
-      capital.setAttribute('y', '1.28em');
-      capital.classList.add('route-capital');
-      capital.textContent = city;
-      words.append(capital);
-    }
     caption.style.setProperty('--travel', marker.style.getPropertyValue('--travel'));
     caption.append(leader, words);
     group.append(caption);
@@ -145,7 +157,7 @@ function namedRoutes(svg, batches, update) {
       const t = i / steps, s = 1 - t;
       return {x:s*s*x0 + 2*s*t*cx + t*t*x1, y:s*s*y0 + 2*s*t*cy + t*t*y1};
     });
-    return {path, marker, caption, words, leader, x, y, country, arc};
+    return {path, marker, caption, words, leader, x, y, arc};
   }));
 
   const intersects = (a, b, pad = 0) => a.x < b.x + b.w + pad && a.x + a.w + pad > b.x &&
@@ -159,7 +171,7 @@ function namedRoutes(svg, batches, update) {
       blocked.push({x:x * scale - 6, y:y * scale - 6, w:12, h:12});
       for (const pt of samples) arc.push({x:pt.x * scale, y:pt.y * scale});
     }
-    // Place two-line names and longer city names first.
+    // Place longer city names first.
     const order = [...items].sort((a,b) => b.w * b.h - a.w * a.h);
     for (const item of order) {
       const x = item.x * scale, y = item.y * scale;
@@ -219,8 +231,8 @@ function namedRoutes(svg, batches, update) {
     const result = [];
     const minGroups = section.width < 540 ? 3 : 2;
     for (const frame of frames) {
-      // Distribute capitals first, then the dense western region, then the east.
-      const sorted = [...frame].sort((a,b) => Boolean(b.country) - Boolean(a.country) || a.x - b.x);
+      // Distribute the dense western region before the east.
+      const sorted = [...frame].sort((a,b) => a.x - b.x);
       const sets = Array.from({length:minGroups}, () => []);
       for (const item of sorted) {
         item.placement = null;
@@ -276,8 +288,7 @@ if (routes) {
     const stop = routes.querySelector('defs .route-stop');
     const paths = [...routes.querySelectorAll(':scope > g > path')];
     // Let nearby cities appear first. Read all lengths before changing the SVG.
-    const times = paths.map(path => path.classList.contains('planned')
-      ? 1650 : 1100 + Math.round(path.getTotalLength()));
+    const times = paths.map(path => 1100 + Math.round(path.getTotalLength()));
     paths.forEach((path, i) => {
       const tip = path.nextElementSibling;
       const marker = stop.cloneNode(true);
