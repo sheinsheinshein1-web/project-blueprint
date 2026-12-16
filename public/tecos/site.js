@@ -114,6 +114,211 @@ if (catalog) {
 }
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// Lay out names in screen pixels. Only captions move, never city coordinates.
+function namedRoutes(svg, batches, update) {
+  const element = tag => document.createElementNS(svg.namespaceURI, tag);
+  const frames = batches.map(group => [...group.querySelectorAll('path')].map(path => {
+    const marker = path.nextElementSibling;
+    const {e: x, f: y} = marker.transform.baseVal.getItem(0).matrix;
+    const {city, country} = path.dataset;
+    const caption = element('g');
+    caption.classList.add('route-caption');
+    const leader = element('line');
+    const words = element('g');
+    const title = element('text');
+    title.textContent = country || city;
+    words.append(title);
+    if (country) {
+      const capital = element('text');
+      capital.setAttribute('y', '1.28em');
+      capital.classList.add('route-capital');
+      capital.textContent = city;
+      words.append(capital);
+    }
+    caption.style.setProperty('--travel', marker.style.getPropertyValue('--travel'));
+    caption.append(leader, words);
+    group.append(caption);
+    // Sample the quadratic curve from routes.py without repeated SVG layout reads.
+    const [x0,y0,cx,cy,x1,y1] = path.getAttribute('d').slice(1).split(/[ Q]+/).map(Number);
+    const steps = Math.ceil(Math.hypot(x1-x0,y1-y0) / 9);
+    const arc = Array.from({length:steps}, (_, i) => {
+      const t = i / steps, s = 1 - t;
+      return {x:s*s*x0 + 2*s*t*cx + t*t*x1, y:s*s*y0 + 2*s*t*cy + t*t*y1};
+    });
+    return {path, marker, caption, words, leader, x, y, country, arc};
+  }));
+
+  const intersects = (a, b, pad = 0) => a.x < b.x + b.w + pad && a.x + a.w + pad > b.x &&
+    a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
+  const directions = [[1,0], [-1,0], [1,1], [-1,1], [1,-1], [-1,-1], [0,1], [0,-1]];
+  function place(items, bounds, reserved, scale) {
+    const blocked = [...reserved];
+    const placements = [];
+    const arc = [];
+    for (const {x, y, arc: samples} of items) {
+      blocked.push({x:x * scale - 6, y:y * scale - 6, w:12, h:12});
+      for (const pt of samples) arc.push({x:pt.x * scale, y:pt.y * scale});
+    }
+    // Place two-line names and longer city names first.
+    const order = [...items].sort((a,b) => b.w * b.h - a.w * a.h);
+    for (const item of order) {
+      const x = item.x * scale, y = item.y * scale;
+      const {w,h} = item;
+      let best;
+      for (const distance of [12, 22, 34, 48]) {
+        if (best && best.score <= distance) break;
+        for (const [dx,dy] of directions) {
+          const left = dx ? x + dx * distance - (1 - dx) * w / 2
+            : Math.max(bounds.left, Math.min(x - w/2, bounds.right - w));
+          const top = dy ? y + dy * distance - (1 - dy) * h / 2
+            : Math.max(6, Math.min(y - h/2, bounds.bottom - h));
+          if (left < bounds.left || left + w > bounds.right || top < 6 || top + h > bounds.bottom) continue;
+          const box = {x:left, y:top, w, h};
+          if (blocked.some(b => intersects(box,b,4))) continue;
+          const link = {x:Math.min(x, x + dx * distance), y:Math.min(y, y + dy * distance),
+                        w:Math.abs(dx * distance), h:Math.abs(dy * distance)};
+          if (blocked.some(b => !intersects({x,y,w:0,h:0}, b,3) && intersects(link,b,1))) continue;
+          // Prefer short leaders, but avoid placing a name directly on a route.
+          let score = distance * Math.hypot(dx,dy) + (dy ? 3 : 0);
+          for (const pt of arc) {
+            if (pt.x > left - 1 && pt.x < left + w + 1 && pt.y > top - 1 && pt.y < top + h + 1) score += 5 * scale;
+          }
+          if (!best || score < best.score) best = {box,link,dx,dy,distance,score};
+        }
+      }
+      if (!best) return false;
+      blocked.push(best.box, best.link);
+      placements.push([item, best]);
+    }
+    // A failed attempt must leave the previous arrangement intact.
+    for (const [item, best] of placements) item.placement = best;
+    return true;
+  }
+
+  function layout() {
+    const rect = svg.getBoundingClientRect();
+    const scale = rect.width / svg.viewBox.baseVal.width;
+    if (!scale) return;
+    const section = svg.closest('.supply').getBoundingClientRect();
+    const plant = svg.parentElement.querySelector('.plant');
+    const label = plant.querySelector('span').getBoundingClientRect();
+    const pin = plant.getBoundingClientRect();
+    const bounds = {left: Math.max(section.left - rect.left,0) + 8,
+      right: Math.min(section.right - rect.left,rect.width) - 8, bottom:rect.height - 6};
+    const reserved = [
+      {x:label.left - rect.left, y:label.top - rect.top, w:label.width, h:label.height},
+      {x:pin.left - rect.left - 2, y:label.bottom - rect.top, w:4,h:pin.top - label.bottom},
+      {x:pin.left - rect.left - 10, y:pin.top - rect.top - 10, w:20, h:20}
+    ];
+    for (const item of frames.flat()) {
+      const box = item.words.getBBox();
+      item.w = box.width + 2;
+      item.h = box.height + 2;
+      item.baseline = 1 - box.y;
+    }
+    const result = [];
+    const minGroups = section.width < 540 ? 3 : 2;
+    for (const frame of frames) {
+      // Distribute capitals first, then the dense western region, then the east.
+      const sorted = [...frame].sort((a,b) => Boolean(b.country) - Boolean(a.country) || a.x - b.x);
+      const sets = Array.from({length:minGroups}, () => []);
+      for (const item of sorted) {
+        item.placement = null;
+        const options = [...sets].sort((a,b) => a.length - b.length);
+        const fit = options.find(set =>
+          set.every(other => Math.hypot(other.x - item.x, other.y - item.y) * scale >= 9) &&
+          place([...set, item], bounds, reserved, scale)
+        );
+        if (fit) {
+          fit.push(item);
+        } else {
+          place([item], bounds, reserved, scale);
+          sets.push([item]);
+        }
+      }
+      result.push(...sets.filter(set => set.length));
+    }
+    const groups = result.map(items => {
+      const group = element('g');
+      for (const {path,marker} of items) group.append(path,marker);
+      for (const {caption,words,leader,x,y,w,baseline,placement} of items) {
+        group.append(caption);
+        caption.style.visibility = placement ? '' : 'hidden';
+        if (!placement) continue;
+        const {box,dx,dy,distance} = placement;
+        caption.setAttribute('transform','translate('+x+' '+y+') scale('+1/scale+')');
+        words.setAttribute('text-anchor',dx < 0 ? 'end' : dx > 0 ? 'start' : 'middle');
+        words.setAttribute('transform','translate('+(box.x - x*scale + (1-dx)*w/2 + dx)+' '+(box.y - y*scale + baseline)+')');
+        leader.setAttribute('x1',dx * 4);
+        leader.setAttribute('y1',dy * 4);
+        leader.setAttribute('x2',dx * (distance - 2));
+        leader.setAttribute('y2',dy * (distance - 2));
+      }
+      return group;
+    });
+    update(groups);
+  }
+  let lastWidth = 0;
+  const observer = new ResizeObserver(() => {
+    const width = svg.clientWidth;
+    if (width === lastWidth) return;
+    lastWidth = width;
+    layout();
+  });
+  document.fonts.ready.then(() => observer.observe(svg));
+}
+
+const routes = document.querySelector('.atlas-routes');
+if (routes) {
+  let batches = [...routes.querySelectorAll(':scope > g')];
+  const mode = new URLSearchParams(location.search).get('map') || 'labels';
+  if (mode === 'circles' || mode === 'labels') {
+    const stop = routes.querySelector('defs .route-stop');
+    const paths = [...routes.querySelectorAll(':scope > g > path')];
+    // Let nearby cities appear first. Read all lengths before changing the SVG.
+    const times = paths.map(path => path.classList.contains('planned')
+      ? 1650 : 1100 + Math.round(path.getTotalLength()));
+    paths.forEach((path, i) => {
+      const tip = path.nextElementSibling;
+      const marker = stop.cloneNode(true);
+      marker.setAttribute('transform', tip.getAttribute('transform'));
+      path.style.setProperty('--travel', times[i] + 'ms');
+      marker.style.setProperty('--travel', times[i] + 'ms');
+      tip.replaceWith(marker);
+    });
+  }
+  let index = 0;
+  let timer;
+  let inView = false;
+  function refreshRoutes() {
+    clearInterval(timer);
+    const play = inView && !document.hidden && !reducedMotion.matches;
+    routes.classList.toggle('playing', play);
+    if (!play) return;
+    timer = setInterval(() => {
+      batches[index].classList.remove('current');
+      index = (index + 1) % batches.length;
+      batches[index].classList.add('current');
+    }, 6500);
+  }
+  new IntersectionObserver(([entry]) => {
+    inView = entry.isIntersecting && entry.intersectionRatio >= .2;
+    refreshRoutes();
+  }, {threshold: .2}).observe(routes);
+  if (mode === 'labels') {
+    namedRoutes(routes, batches, groups => {
+      batches.forEach(batch => batch.remove());
+      batches = groups;
+      index = 0;
+      batches[0].classList.add('current');
+      routes.append(...batches);
+      refreshRoutes();
+    });
+  }
+  document.addEventListener('visibilitychange', refreshRoutes);
+  reducedMotion.addEventListener('change', refreshRoutes);
+}
+
 const brandReel = document.querySelector('.brand-reel');
 if (brandReel && typeof Element.prototype.animate === 'function') {
   const track = brandReel.querySelector('.brand-reel-track');
