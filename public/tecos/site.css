@@ -2122,6 +2122,8 @@ footer a:focus-visible { outline-color: currentColor; }
 }
 @media (prefers-reduced-motion: reduce) {
   .panorama-land, .panorama-word, .panorama-sky { translate: none; }
+  /* The static curve must fit below the cover caption, even on short screens. */
+  .company-statement > .section-curve { height: min(2.6svh, 20px); }
 }
 
 
