@@ -2,7 +2,7 @@
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Бренды и продукция — ТЕКОС</title><meta name="description" content="Оптовый каталог трёх марок ТЕКОС. Губки, салфетки и стельки, характеристики и запрос цены на выбранный товар.">
-<link rel="preload" href="/tecos/assets/mediator-regular.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/tecos/assets/benzin-bold.woff2" as="font" type="font/woff2" crossorigin><link rel="icon" href="/tecos/assets/favicon.svg"><link rel="stylesheet" href="/tecos/site.css?v=155"><script src="/tecos/site.js?v=74" defer></script>
+<link rel="preload" href="/tecos/assets/mediator-regular.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/tecos/assets/benzin-bold.woff2" as="font" type="font/woff2" crossorigin><link rel="icon" href="/tecos/assets/favicon.svg"><link rel="stylesheet" href="/tecos/site.css?v=155"><script src="/tecos/site.js?v=75" defer></script>
 </head><body class="page-brands">
 <a class="skip" href="#main">К содержанию</a>
 <header class="site-head"><div class="wrap head"><a class="logo" href="/tecos/" aria-label="ТЕКОС — на главную"><img src="/tecos/assets/tecos-logo.svg" alt="ТЕКОС Индустрия" width="157" height="35"></a>
@@ -137,7 +137,7 @@
     <details><summary>Характеристики</summary><ul role="list"><li>65% натурального льна</li><li>Впитывают влагу</li><li>Гипоаллергенны</li><li>Пропускают воздух</li><li>Размер до 46</li></ul></details>
     <a class="section-link" href="#request" data-request-topic="wholesale" data-request-product="Льняные стельки комфортные" aria-label="Запросить цену на товар «Льняные стельки комфортные»">Запросить цену</a></div></article></div></section></section><section class="request-section" id="request" aria-label="Обращение в ТЕКОС"><div class="wrap request-layout">
     <div class="request-copy"><div data-copy="stm"><h2>Обсудить СТМ</h2><p>Расскажите, какое изделие нужно выпустить под вашей маркой. Укажите тираж и пожелания к упаковке.</p></div><div data-copy="wholesale" data-default><h2>Купить оптом</h2><p>Укажите товары, объём партии и город поставки. Отдел продаж подготовит прайс и условия поставки.</p></div><div data-copy="general"><h2>Обратная связь</h2><p>Напишите, что хотите уточнить, и оставьте контакты для ответа.</p></div></div>
-    <div class="form-area"><form id="request-form" action="https://formsubmit.co/ajax/info@tecos.spb.ru" method="post">
+    <div class="form-area"><form id="request-form" action="https://script.google.com/macros/s/AKfycbyRkk0HzoxFwmDN6mK_JYq7BXz9pdest9NdUg5hGSNzx_nvIFOTNQIUoqG_uo7XvDhN/exec" method="post">
         <fieldset class="topic-group"><legend class="visually-hidden">Тема заявки</legend>
           <div class="topic-options">
             <label><input type="radio" name="topic" value="stm"><span>Выпуск под СТМ</span></label><label><input type="radio" name="topic" value="wholesale" checked><span>Оптовая закупка</span></label><label><input type="radio" name="topic" value="general"><span>Общий вопрос</span></label>
@@ -157,7 +157,8 @@
             <label class="consent-check"><input type="checkbox" name="permission" value="yes" aria-labelledby="permission-text" required></label>
             <a id="permission-text" href="/tecos/consent/" target="_blank" rel="noopener">Даю согласие на обработку персональных данных</a>
           </div>
-          <input type="hidden" name="consent_version" value="2026-12-16">
+          <input type="text" name="fax" autocomplete="off" tabindex="-1" hidden>
+          <input type="hidden" name="consent_version" value="2026-12-17">
           <button type="submit" class="section-link" disabled>Отправить заявку</button>
           <p class="form-note" id="request-status" role="status"></p>
         </div>

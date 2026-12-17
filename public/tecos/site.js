@@ -25,24 +25,72 @@ if (form) {
 
   const status = form.querySelector('#request-status');
   const submit = form.querySelector('button[type=submit]');
-  const external = new URL(form.action).origin === 'https://formsubmit.co';
-  function inquiry(fields) {
-    const subject = form.querySelector('input[name=topic]:checked + span').textContent;
-    return {
-      Тема: subject,
-      Имя: fields.name.trim(),
-      Компания: fields.company.trim(),
-      email: fields.email.trim(),
-      Телефон: fields.phone.trim(),
-      Обращение: fields.message.trim(),
-      Страница: location.origin + location.pathname,
-      Согласие: form.querySelector('#permission-text').textContent,
-      'Редакция согласия': fields.consent_version,
-      'Текст согласия': form.querySelector('#permission-text').href,
-      'Время отправки (UTC)': new Date().toISOString(),
-      _subject: 'ТЕКОС · ' + subject,
-      _template: 'table'
-    };
+  const external = new URL(form.action).origin === 'https://script.google.com';
+  let pending;
+  function sendToSheet(fields) {
+    const page = location.origin + location.pathname.replace(/index\.html$/, '');
+    const data = {...fields, page};
+    const signature = JSON.stringify(data);
+    // Reuse the identifier when retrying the same request after a lost response.
+    if (pending?.signature !== signature) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      pending = {signature, id: Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')};
+    }
+    const requestId = pending.id;
+    return new Promise((resolve, reject) => {
+      const frame = document.createElement('iframe');
+      frame.hidden = true;
+      frame.name = 'tecos-' + requestId;
+      frame.title = 'Подтверждение записи заявки';
+      const post = document.createElement('form');
+      post.hidden = true;
+      post.method = 'post';
+      post.target = frame.name;
+      post.action = form.action;
+      for (const [name, value] of Object.entries({...data, requestId})) {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = name;
+        input.value = value;
+        post.append(input);
+      }
+      function finish(saved) {
+        clearTimeout(timer);
+        window.removeEventListener('message', onReply);
+        post.remove();
+        frame.remove();
+        if (saved) {
+          pending = undefined;
+          resolve();
+        } else reject(new Error('Unconfirmed'));
+      }
+      // Apps Script runs HtmlService inside a nested googleusercontent.com frame.
+      // Loading an error, login or redirect page is not a successful submission.
+      function onReply(event) {
+        if (event.data?.source !== 'tecos-inbox-v1' || event.data.requestId !== requestId) return;
+        if (!/^https:\/\/(?:script\.google\.com|(?:[a-z0-9-]+[.-])?script\.googleusercontent\.com)$/.test(event.origin)) return;
+        let source = event.source;
+        while (source && source !== window && source !== frame.contentWindow) source = source.parent;
+        if (source && source === frame.contentWindow) finish(event.data.ok === true);
+      }
+      const timer = setTimeout(() => finish(false), 35000);
+      window.addEventListener('message', onReply);
+      document.body.append(frame, post);
+      try { post.submit(); } catch { finish(false); }
+    });
+  }
+
+  async function sendLocal(fields) {
+    if (form.action !== location.origin + '/api/inquiries') throw new Error('Unconfigured');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
+    try {
+      const reply = await fetch(form.action, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        signal: controller.signal, body: JSON.stringify(fields)
+      });
+      if (!reply.ok || (await reply.json()).ok !== true) throw new Error('Unconfirmed');
+    } finally { clearTimeout(timer); }
   }
 
   submit.disabled = false;
@@ -64,34 +112,22 @@ if (form) {
     event.preventDefault();
     if (submit.disabled || !form.reportValidity() || !form.elements.permission.checked) return;
     submit.disabled = true;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 25000);
     try {
       const fields = Object.fromEntries(new FormData(form));
       status.textContent = 'Отправляем заявку…';
-      const reply = await fetch(form.action, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-        signal: controller.signal,
-        referrerPolicy: 'strict-origin-when-cross-origin',
-        body: JSON.stringify(external ? inquiry(fields) : fields)
-      });
-      if (!reply.ok) throw new Error('delivery');
-      const result = await reply.json();
-      const accepted = external ? result.success === true || result.success === 'true' : result.ok === true;
-      if (!accepted) throw new Error('delivery');
+      if (external) await sendToSheet(fields);
+      else await sendLocal(fields);
       if (JSON.stringify(fields) === JSON.stringify(Object.fromEntries(new FormData(form)))) {
         form.reset();
         topic.value = initialTopic;
         message.placeholder = hints[initialTopic];
       }
-      status.textContent = 'Спасибо! Заявка принята к отправке.';
+      status.textContent = 'Спасибо! Заявка принята.';
     } catch {
       const email = document.querySelector('.sales-mail').cloneNode(true);
       email.className = 'section-link';
       status.replaceChildren('Не удалось подтвердить отправку. Напишите нам на ', email, '.');
     } finally {
-      clearTimeout(timer);
       submit.disabled = false;
     }
   });
